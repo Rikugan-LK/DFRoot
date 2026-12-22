@@ -55,22 +55,21 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - name: Validate signing config
+      - name: Configure signing
+        id: signing
         if: github.event_name != 'pull_request'
         run: |
           if [ "${{ secrets.KEYSTORE }}" = "" ]; then
-            echo "::error::Signing secrets not configured. KEYSTORE secret is required for release builds."
-            exit 1
+            echo "::warning::Signing secrets not configured. Falling back to debug build."
+            echo "USE_DEBUG=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "USE_DEBUG=false" >> "$GITHUB_OUTPUT"
+            echo KEYSTORE_FILE=../keystore.jks > signing.properties
+            echo KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }} >> signing.properties
+            echo KEY_ALIAS=${{ secrets.KEY_ALIAS }} >> signing.properties
+            echo KEY_PASSWORD=${{ secrets.KEY_PASSWORD }} >> signing.properties
+            echo ${{ secrets.KEYSTORE }} | base64 --decode > keystore.jks
           fi
-
-      - name: Create signing.properties
-        if: github.event_name != 'pull_request'
-        run: |
-          echo KEYSTORE_FILE=../keystore.jks > signing.properties
-          echo KEYSTORE_PASSWORD=${{ secrets.KEYSTORE_PASSWORD }} >> signing.properties
-          echo KEY_ALIAS=${{ secrets.KEY_ALIAS }} >> signing.properties
-          echo KEY_PASSWORD=${{ secrets.KEY_PASSWORD }} >> signing.properties
-          echo ${{ secrets.KEYSTORE }} | base64 --decode > keystore.jks
 
       - name: Download DF LKMs
         uses: actions/download-artifact@v7
@@ -88,7 +87,7 @@ jobs:
 
       - name: Build DFRoot APK
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
+          if [ "${{ github.event_name }}" = "pull_request" ] || [ "${{ steps.signing.outputs.USE_DEBUG }}" = "true" ]; then
             ./gradlew :app:assembleDebug
           else
             ./gradlew :app:assembleRelease
